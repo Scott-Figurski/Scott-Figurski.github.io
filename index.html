@@ -120,5 +120,56 @@
   <footer>
     <p>&copy; 2026 Scott Figurski</p>
   </footer>
+
+  <div id="lightbox" class="lightbox" hidden>
+    <img alt="">
+    <p class="lightbox-caption"></p>
+  </div>
+
+  <script>
+    (function () {
+      var lightbox = document.getElementById('lightbox');
+      var lightboxImg = lightbox.querySelector('img');
+      var lightboxCaption = lightbox.querySelector('.lightbox-caption');
+      var scrollY = 0;
+
+      function openLightbox(img) {
+        lightboxImg.src = img.currentSrc || img.src;
+        lightboxImg.alt = img.alt || '';
+        var figure = img.closest('figure');
+        var capEl = figure ? figure.querySelector('figcaption') : null;
+        var caption = capEl ? capEl.textContent.trim() : '';
+        lightboxCaption.textContent = caption;
+        lightboxCaption.hidden = !caption;
+        scrollY = window.scrollY;
+        document.body.classList.add('lightbox-open');
+        document.body.style.top = '-' + scrollY + 'px';
+        lightbox.classList.add('is-open');
+        lightbox.removeAttribute('hidden');
+      }
+
+      function closeLightbox() {
+        if (!lightbox.classList.contains('is-open')) return;
+        lightbox.classList.remove('is-open');
+        lightbox.setAttribute('hidden', '');
+        lightboxImg.removeAttribute('src');
+        document.body.classList.remove('lightbox-open');
+        document.body.style.top = '';
+        window.scrollTo(0, scrollY);
+      }
+
+      document.querySelectorAll('.project-images img').forEach(function (img) {
+        img.addEventListener('click', function () {
+          openLightbox(img);
+        });
+      });
+
+      lightbox.addEventListener('click', closeLightbox);
+
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape') closeLightbox();
+      });
+    })();
+  </script>
 </body>
 </html>
