@@ -8,15 +8,15 @@
   var bar = $('regimeBar'), bctx = bar.getContext('2d');
 
   var HMIN = 0.003, HMAX = 0.5, QMIN = 5e-9, QMAX = 5e-6; // m, m^3/s (0.005-5 mL/s)
+  var DMIN = 0.001, DMAX = 0.015; // m, nozzle exit diameter (1-15 mm), default 4 mm
   var REG_COLORS = { V: '#5b8def', G: '#2fa36b', IG: '#e08a1e', I: '#d0453a', none: '#b9b4aa' };
   var REG_NAMES = { V: 'Viscous', G: 'Gravitational', IG: 'Inertio-gravitational', I: 'Inertial', none: 'No coiling' };
   var TILT = 0.3;          // apparent view-from-above tilt of the side view
   var LAYERS = 5;          // rope layers kept in the visible stack
   var DPHI = 0.1;          // rad of pattern phase between deposited rope points
 
-  var S = { fluid: 'honey', H: 0.03, Q: 1e-7, end: 'puddle', paused: false };
+  var S = { fluid: 'honey', H: 0.03, Q: 1e-7, D: 0.004, end: 'puddle', paused: false };
   var phys = null, needPhys = true, needMap = true, lastMapT = -1e9;
-  var found = { syrup: {}, honey: {}, ketchup: {} }, regimeSince = 0, lastRegime = null;
   var W = 0, Hh = 0, DPR = 1, TS = 0;
   var spin = Math.random() < 0.5 ? 1 : -1;  // spontaneous symmetry breaking: either direction
   var time = 0, lastT = null;
@@ -112,14 +112,14 @@
 
   // ---------- physics refresh ----------
   function refresh() {
-    phys = P.compute(S.fluid, S.H, S.Q);
+    phys = P.compute(S.fluid, S.H, S.Q, S.D / 2);
     needPhys = false;
     if (!sm.a) { sm.a = phys.a; sm.R = phys.R; sm.U1 = phys.U1; }
     updatePanel();
   }
 
   // ---------- UI ----------
-  var hS = $('hSlider'), qS = $('qSlider');
+  var hS = $('hSlider'), qS = $('qSlider'), dS = $('dSlider');
   function hFromS(v) { return HMIN * Math.pow(HMAX / HMIN, v / 1000); }
   function sFromH(h) { return 1000 * Math.log(h / HMIN) / Math.log(HMAX / HMIN); }
   function qFromS(v) { return QMIN * Math.pow(QMAX / QMIN, v / 1000); }
@@ -132,15 +132,17 @@
   function fmtQ(q) { var ml = q * 1e6; return (ml < 0.1 ? ml.toFixed(3) : ml < 1 ? ml.toFixed(2) : ml.toFixed(1)) + ' mL/s'; }
   function sig(x, n) { if (!isFinite(x)) return '–'; if (x === 0) return '0'; var d = Math.max(0, n - 1 - Math.floor(Math.log10(Math.abs(x)))); return x.toFixed(Math.min(d, 4)); }
 
-  hS.value = sFromH(S.H); qS.value = sFromQ(S.Q);
+  function dFromS(v) { return DMIN * Math.pow(DMAX / DMIN, v / 1000); }
+  function sFromD(d) { return 1000 * Math.log(d / DMIN) / Math.log(DMAX / DMIN); }
+  hS.value = sFromH(S.H); qS.value = sFromQ(S.Q); dS.value = sFromD(S.D);
   hS.addEventListener('input', function () { S.H = hFromS(+hS.value); needPhys = true; });
   qS.addEventListener('input', function () { S.Q = qFromS(+qS.value); needPhys = true; needMap = true; });
+  dS.addEventListener('input', function () { S.D = dFromS(+dS.value); needPhys = true; needMap = true; });
   var fluidBtns = document.querySelectorAll('[data-fluid]');
   function setFluid(f) {
     S.fluid = f; needPhys = true; needMap = true;
     fluidBtns.forEach(function (b) { b.setAttribute('aria-checked', b.dataset.fluid === f ? 'true' : 'false'); });
     $('fluidNote').textContent = P.FLUIDS[f].note;
-    $('goalFluid').textContent = P.FLUIDS[f].short.toLowerCase();
     clearCoil();
   }
   fluidBtns.forEach(function (b) { b.addEventListener('click', function () { setFluid(b.dataset.fluid); }); });
@@ -152,7 +154,7 @@
   $('resetBtn').addEventListener('click', clearCoil);
   var panel = $('panel');
   $('panelTab').addEventListener('click', function () {
-    panel.classList.toggle('collapsed'); rects.t = -1e9;
+    panel.classList.toggle('collapsed'); rects.t = -1e9; needMap = true;
     this.setAttribute('aria-expanded', panel.classList.contains('collapsed') ? 'false' : 'true');
   });
   var about = $('about');
@@ -165,11 +167,13 @@
   function updatePanel() {
     $('hVal').textContent = fmtLen(S.H);
     $('qVal').textContent = fmtQ(S.Q);
+    $('dVal').textContent = (S.D * 1e3).toFixed(1) + ' mm';
     regItems.forEach(function (li) { li.classList.toggle('on', li.dataset.r === phys.regime); });
     $('noCoil').classList.toggle('hidden', phys.regime !== 'none');
     var rows = [
       ['Height H', fmtLen(S.H)],
       ['Flow rate Q', fmtQ(S.Q)],
+      ['Exit speed U₀', sig(phys.U0, 2) + ' m/s'],
       ['Stream radius at coil a', fmtLen(phys.a)],
       ['Rope speed U₁', sig(phys.U1, 2) + ' m/s'],
       ['Coil radius R', phys.regime === 'none' ? '–' : fmtLen(phys.R)],
@@ -178,23 +182,52 @@
       ['H (g/ν²)^⅓', sig(phys.Hs, 2)],
       [S.fluid === 'ketchup' ? 'µ (effective)' : 'Viscosity µ', sig(phys.mu, 2) + ' Pa·s']
     ];
-    var opt = { 1: 1, 3: 1, 5: 1, 7: 1, 8: 1 }; // rows hidden on small screens
+    var opt = { 1: 1, 2: 1, 4: 1, 6: 1, 8: 1, 9: 1 }; // rows hidden on small screens
     $('stats').innerHTML = rows.map(function (r, i) { return '<tr' + (opt[i] ? ' class="opt"' : '') + '><td>' + r[0] + '</td><td>' + r[1] + '</td></tr>'; }).join('');
-    renderGoals();
   }
-  function renderGoals() {
-    var f = found[S.fluid];
-    $('goalList').innerHTML = ['V', 'G', 'IG', 'I'].map(function (r) {
-      return '<span class="' + r + (f[r] ? ' got' : '') + '" title="' + REG_NAMES[r] + '">' + (f[r] ? '✓ ' : '') + r + '</span>';
-    }).join('');
-  }
+  /* Regime-by-height bar: colours drawn from precise band boundaries; each letter label is centred
+   * on its own band. Labels are hidden when their band is missing or too narrow to hold them;
+   * the colour key below always shows what each colour means. */
+  var mapLabels = $('mapLabels'), mapBands = [], mapLabelKey = '';
   function drawRegimeBar() {
     var w = bar.clientWidth || 200, h = bar.clientHeight || 14;
-    bar.width = Math.round(w * DPR); bar.height = Math.round(h * DPR);
+    if (bar.width !== Math.round(w * DPR) || bar.height !== Math.round(h * DPR)) { bar.width = Math.round(w * DPR); bar.height = Math.round(h * DPR); }
     bctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    var n = 90, map = P.regimeMap(S.fluid, S.Q, HMIN, HMAX, n);
-    for (var i = 0; i < n; i++) { bctx.fillStyle = REG_COLORS[map[i].regime]; bctx.fillRect(i * w / n, 0, w / n + 1, h); }
-    bar._map = true;
+    bctx.clearRect(0, 0, w, h);
+    var bands = P.regimeBands(S.fluid, S.Q, HMIN, HMAX, S.D / 2);
+    mapBands = bands;
+    for (var i = 0; i < bands.length; i++) {
+      var b = bands[i];
+      bctx.fillStyle = REG_COLORS[b.regime];
+      bctx.fillRect(b.f0 * w, 0, (b.f1 - b.f0) * w + 0.5, h);
+      if (i > 0) { bctx.fillStyle = 'rgba(255,255,255,.7)'; bctx.fillRect(b.f0 * w - 0.5, 0, 1, h); }
+    }
+    placeMapLabels(w);
+  }
+  function placeMapLabels(w) {
+    var placed = [], key = [];
+    for (var i = 0; i < mapBands.length; i++) {
+      var b = mapBands[i];
+      if (b.regime === 'none') continue;
+      var bw = (b.f1 - b.f0) * w, need = b.regime.length * 7 + 4;
+      if (bw < need) continue; // too narrow to fit its letters: hidden (colour key still explains it)
+      var half = (b.regime.length * 6.5 + 2) / 2;
+      var x = Math.max(half, Math.min(w - half, 0.5 * (b.f0 + b.f1) * w)); // keep edge labels fully visible
+      placed.push({ regime: b.regime, x: x, f0: b.f0, f1: b.f1 });
+    }
+    var html = placed.map(function (p) {
+      key.push(p.regime + '@' + p.x.toFixed(1));
+      return '<span class="' + p.regime + '" style="left:' + p.x.toFixed(1) + 'px;color:' + REG_COLORS[p.regime] + '">' + p.regime + '</span>';
+    }).join('');
+    var k = key.join('|');
+    if (k !== mapLabelKey) { mapLabels.innerHTML = html; mapLabelKey = k; }
+    mapLabels._placed = placed;
+  }
+  var mapMarker = $('mapMarker');
+  function drawMapMarker() {
+    var x = 100 * Math.log(S.H / HMIN) / Math.log(HMAX / HMIN);
+    var v = x.toFixed(2) + '%';
+    if (mapMarker.style.left !== v) mapMarker.style.left = v;
   }
 
   // ---------- layout ----------
@@ -206,7 +239,7 @@
     tc.width = Math.round(ts * DPR); tc.height = Math.round(ts * DPR);
     needMap = true;
   }
-  window.addEventListener('resize', function () { resize(); rects.t = -1e9; });
+  window.addEventListener('resize', function () { resize(); rects.t = -1e9; needMap = true; });
 
   var rects = { t: -1e9 };
   function layout() {
@@ -280,14 +313,15 @@
     var cut = 0;
     while (cut < trail.length && trail[cut].z < killZ) cut++;
     if (cut) trail.splice(0, cut);
-    if (trail.length > 6000) trail.splice(0, trail.length - 6000);
+    // Keep only the most recent rope: a few layers in the puddle stack, a longer column when sinking.
+    // (Also stops stale, oversized rope from a previous setting lingering when the new rope is thin
+    // and therefore sinks very slowly.)
+    var perRev = Math.round(2 * Math.PI / DPHI);
+    var maxPts = S.end === 'puddle' ? (LAYERS + 2) * perRev : 6000;
+    if (trail.length > maxPts) trail.splice(0, trail.length - maxPts);
     // puddle grows slowly towards a few coil diameters
     var rpMax = Math.max(2.2 * sm.Rext, 5 * sm.a);
     if (S.end === 'puddle') sm.rp += (rpMax - sm.rp) * (1 - Math.exp(-dt / 6)); else sm.rp *= Math.exp(-dt / 2);
-    // regimes found
-    if (phys.regime !== lastRegime) { lastRegime = phys.regime; regimeSince = 0; }
-    regimeSince += dt;
-    if (regimeSince > 0.8 && phys.regime !== 'none' && !found[S.fluid][phys.regime]) { found[S.fluid][phys.regime] = true; renderGoals(); }
   }
   function uAt(z) {
     var pr = phys.prof, n = pr.length - 1;
@@ -378,16 +412,17 @@
     // scale bar & labels near the coil
     var sb = niceBar(Mc, 90);
     var bx = cx + Math.min(0.3 * W, Math.max(80, sm.Rext * Mc + 40)), by = Math.min(Hh - 20, Yf + 34);
-    if (L.mobile) { bx = 14; by = Math.min(Yf + 30, Hh - 30); }
-    var lab2 = (sm.slow > 1.15 && phys.regime !== 'none') ? 'slow motion ×' + (sm.slow < 10 ? sm.slow.toFixed(1) : Math.round(sm.slow)) + ' (real coiling ' + sig(curOmega() / 6.2832, 3) + ' Hz)' : '';
+    if (L.mobile) { bx = 14; by = (rects.top ? rects.top.top : Hh) - 42; }
+    var slowTxt = sm.slow < 10 ? sm.slow.toFixed(1) : Math.round(sm.slow);
+    var lab2 = (sm.slow > 1.15 && phys.regime !== 'none') ? (L.mobile ? 'slow-mo ×' + slowTxt + ' (' + sig(curOmega() / 6.2832, 3) + ' Hz)' : 'slow motion ×' + slowTxt + ' (real coiling ' + sig(curOmega() / 6.2832, 3) + ' Hz)') : '';
     ctx.font = '11px system-ui,sans-serif';
-    var bwid = Math.max(ctx.measureText(barLabel(sb) + ' (coil zone, magnified)').width, lab2 ? ctx.measureText(lab2).width : 0, sb * Mc) + 14;
+    var bwid = Math.max(ctx.measureText(barLabel(sb) + (L.mobile ? ' (magnified)' : ' (coil zone, magnified)')).width, lab2 ? ctx.measureText(lab2).width : 0, sb * Mc) + 14;
     if (bx + bwid > W - 6) bx = W - 6 - bwid;
     ctx.fillStyle = 'rgba(255,255,255,0.82)'; roundRect(bx - 7, by - 21, bwid, lab2 ? 46 : 30, 6); ctx.fill();
     ctx.strokeStyle = '#1f2328'; ctx.lineWidth = 2;
     ctx.beginPath(); ctx.moveTo(bx, by); ctx.lineTo(bx + sb * Mc, by); ctx.moveTo(bx, by - 4); ctx.lineTo(bx, by + 4); ctx.moveTo(bx + sb * Mc, by - 4); ctx.lineTo(bx + sb * Mc, by + 4); ctx.stroke();
     ctx.fillStyle = '#1f2328'; ctx.font = '11px system-ui,sans-serif'; ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
-    ctx.fillText(barLabel(sb) + ' (coil zone, magnified)', bx, by - 7);
+    ctx.fillText(barLabel(sb) + (L.mobile ? ' (magnified)' : ' (coil zone, magnified)'), bx, by - 7);
     if (lab2) { ctx.fillStyle = '#7a3e00'; ctx.fillText(lab2, bx, by + 18); }
     if (!L.mobile) {
       ctx.fillStyle = '#8a8274'; ctx.textAlign = 'center';
@@ -466,9 +501,13 @@
     }
   }
 
+  // Nozzle tip width matches the chosen exit diameter, drawn at the same magnification as the
+  // thread just below it (Mn), plus thin walls. Stream width at the exit = 2 r0 = D.
+  function nozzleTipW(L) { return Math.max(4, S.D * L.Mn) + 3; }
   function drawDispenser(cx, tipY, L, col, f) {
-    var tipW = Math.max(6, 2 * P.NOZZLE_R * L.Mn) + 4, bw = L.mobile ? 46 : 64, bh = L.mobile ? 80 : 120;
-    var neck = 26;
+    var bore = Math.max(4, S.D * L.Mn), tipW = bore + 3, bw = L.mobile ? 46 : 64, bh = L.mobile ? 80 : 120;
+    bw = Math.max(bw, tipW + 18);
+    var neck = Math.min(40, Math.max(22, tipW * 0.8));
     ctx.save();
     // bottle body
     var by = tipY - neck - bh;
@@ -480,8 +519,13 @@
     // neck / nozzle taper
     ctx.fillStyle = '#efe9dd'; ctx.strokeStyle = '#8f8778';
     ctx.beginPath();
-    ctx.moveTo(cx - bw * 0.32, tipY - neck); ctx.lineTo(cx + bw * 0.32, tipY - neck);
+    var neckTop = Math.max(bw * 0.32, tipW / 2 + 2);
+    ctx.moveTo(cx - neckTop, tipY - neck); ctx.lineTo(cx + neckTop, tipY - neck);
     ctx.lineTo(cx + tipW / 2, tipY); ctx.lineTo(cx - tipW / 2, tipY); ctx.closePath(); ctx.fill(); ctx.stroke();
+    // nozzle bore (the exit opening) in the fluid's colour, same width as the stream leaving it
+    ctx.fillStyle = rgba(col, Math.min(1, f.alpha + 0.1));
+    ctx.beginPath(); ctx.moveTo(cx - tipW / 2 + 1, tipY - neck + 1); ctx.lineTo(cx + tipW / 2 - 1, tipY - neck + 1);
+    ctx.lineTo(cx + bore / 2, tipY); ctx.lineTo(cx - bore / 2, tipY); ctx.closePath(); ctx.fill();
     ctx.fillStyle = '#6f685c'; ctx.font = '10px system-ui,sans-serif'; ctx.textAlign = 'center';
     ctx.fillText(phys.fluid.short.toUpperCase(), cx, by + bh * 0.22);
     ctx.restore();
@@ -526,20 +570,8 @@
     tctx.beginPath(); tctx.moveTo(8, s - 10); tctx.lineTo(8 + sb * Mt, s - 10); tctx.stroke();
     tctx.fillStyle = '#1f2328'; tctx.font = '10px system-ui,sans-serif'; tctx.textAlign = 'left';
     tctx.fillText(barLabel(sb), 8, s - 15);
-    // regime bar marker (in the panel)
   }
 
-  function drawMapMarker() {
-    // overlay marker on regime bar: redraw cheap marker by re-blitting the cached bar
-    if (!bar._cache) return;
-    var w = bar.width / DPR, h = bar.height / DPR;
-    bctx.setTransform(1, 0, 0, 1, 0, 0);
-    bctx.putImageData(bar._cache, 0, 0);
-    bctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-    var x = w * Math.log(S.H / HMIN) / Math.log(HMAX / HMIN);
-    bctx.fillStyle = '#1f2328'; bctx.fillRect(x - 1.5, 0, 3, h);
-    bctx.fillStyle = '#fff'; bctx.fillRect(x - 0.5, 0, 1, h);
-  }
 
   function updateStateLine() {
     var el = $('stateLine'), txt = '';
@@ -558,7 +590,6 @@
     if (needPhys) refresh();
     if (needMap && t - lastMapT > 120) {
       drawRegimeBar();
-      bar._cache = bctx.getImageData(0, 0, bar.width, bar.height);
       needMap = false; lastMapT = t;
     }
     if (!S.paused) { time += dt; step(dt); }
@@ -572,5 +603,6 @@
   requestAnimationFrame(frame);
   window.__rope = { S: S, get phys() { return phys; }, setFluid: setFluid, setEnd: setEnd,
     setH: function (h) { S.H = h; hS.value = sFromH(h); needPhys = true; },
-    setQ: function (q) { S.Q = q; qS.value = sFromQ(q); needPhys = true; needMap = true; } };
+    setQ: function (q) { S.Q = q; qS.value = sFromQ(q); needPhys = true; needMap = true; },
+    setD: function (d) { S.D = d; dS.value = sFromD(d); needPhys = true; needMap = true; } };
 })();

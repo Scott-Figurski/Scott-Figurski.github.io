@@ -43,14 +43,16 @@ input[type=range]{width:100%;accent-color:#1f2328;margin:2px 0}
 #infoBtn{flex:0 0 38px;font-weight:800;font-style:italic;font-family:Georgia,serif}
 .mapwrap{margin:-4px 0 8px}
 #regimeBar{width:100%;height:14px;border-radius:4px;display:block}
-.maplegend{display:flex;justify-content:space-between;font-size:10px;font-weight:700;margin-top:2px}
-.maplegend .V{color:var(--V)}.maplegend .G{color:var(--G)}.maplegend .IG{color:var(--IG)}.maplegend .I{color:var(--I)}
-.goals{border-top:1px solid var(--line);padding-top:6px;margin-top:6px}
-#goalList{display:flex;gap:5px}
-#goalList span{flex:1;text-align:center;font-size:11px;font-weight:700;border-radius:6px;padding:3px 0;border:1px dashed var(--line);color:var(--mute)}
-#goalList span.got{border-style:solid;color:#fff}
-#goalList span.got.V{background:var(--V);border-color:var(--V)}#goalList span.got.G{background:var(--G);border-color:var(--G)}
-#goalList span.got.IG{background:var(--IG);border-color:var(--IG)}#goalList span.got.I{background:var(--I);border-color:var(--I)}
+.mapcap{margin-bottom:3px;white-space:nowrap;gap:6px}.mapcap .muted{font-weight:400;color:var(--mute);font-size:10px}
+.mapbox{position:relative}
+#mapMarker{position:absolute;top:-3px;bottom:-3px;width:0;border-left:2px solid #1f2328;border-right:1px solid #fff;transform:translateX(-1.5px);pointer-events:none}
+.maplabels{position:relative;height:14px;margin-top:1px}
+.maplabels span{position:absolute;top:0;transform:translateX(-50%);font-size:10px;font-weight:800;line-height:14px;white-space:nowrap}
+.maplabels span::before{content:"";position:absolute;left:50%;top:-3px;height:3px;border-left:1px solid currentColor;opacity:.6}
+.mapkey{display:flex;flex-wrap:nowrap;justify-content:space-between;gap:2px 4px;font-size:10px;color:var(--mute);margin-top:3px}
+.mapkey span{display:inline-flex;align-items:center;gap:3px}
+.mapkey i{width:9px;height:9px;border-radius:2px;display:inline-block}
+.mapkey .none i{background:#b9b4aa}.mapkey .V i{background:var(--V)}.mapkey .G i{background:var(--G)}.mapkey .IG i{background:var(--IG)}.mapkey .I i{background:var(--I)}
 #topview{left:12px;bottom:12px;width:230px;padding:8px}
 #top{width:100%;aspect-ratio:1/1;display:block;border-radius:8px;background:#fbfaf7}
 .overlay{position:fixed;inset:0;background:rgba(20,20,20,.45);display:flex;align-items:center;justify-content:center;z-index:20;padding:16px}
@@ -74,6 +76,5 @@ input[type=range]{width:100%;accent-color:#1f2328;margin:2px 0}
   .fluid-buttons button{padding:3px}
   #fluidNote{display:none}
   #topview{width:min(150px,40vw);left:8px;bottom:8px;padding:5px}
-  .goals{display:none}
 }
 @media (max-width:760px) and (max-height:560px){#stats{display:none}}

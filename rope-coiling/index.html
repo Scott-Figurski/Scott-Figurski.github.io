@@ -46,10 +46,19 @@
       <input id="hSlider" type="range" min="0" max="1000" step="1" aria-label="Dispenser height">
       <span class="ctl-range"><span>3 mm</span><span>50 cm</span></span>
     </label>
-    <div class="mapwrap" title="Regime vs. height for this fluid and flow rate">
-      <canvas id="regimeBar" height="18"></canvas>
-      <div class="maplegend"><span class="V">V</span><span class="G">G</span><span class="IG">IG</span><span class="I">I</span></div>
+    <div class="mapwrap">
+      <div class="ctl-head mapcap"><span>Regime by height</span><span class="muted">log scale →</span></div>
+      <div class="mapbox"><canvas id="regimeBar" height="14"></canvas><span id="mapMarker"></span></div>
+      <div id="mapLabels" class="maplabels" aria-hidden="true"></div>
+      <div class="mapkey" aria-label="Colour key">
+        <span class="none"><i></i>No coiling</span><span class="V"><i></i>V</span><span class="G"><i></i>G</span><span class="IG"><i></i>IG</span><span class="I"><i></i>I</span>
+      </div>
     </div>
+    <label class="ctl">
+      <span class="ctl-head">Nozzle diameter <b id="dVal"></b></span>
+      <input id="dSlider" type="range" min="0" max="1000" step="1" aria-label="Nozzle exit diameter">
+      <span class="ctl-range"><span>1 mm</span><span>15 mm</span></span>
+    </label>
     <label class="ctl">
       <span class="ctl-head">Flow rate <b id="qVal"></b></span>
       <input id="qSlider" type="range" min="0" max="1000" step="1" aria-label="Flow rate">
@@ -66,10 +75,6 @@
       <button id="pauseBtn">Pause</button>
       <button id="resetBtn" title="Clear the coil">Clear</button>
       <button id="infoBtn" title="About the physics" aria-label="About">i</button>
-    </div>
-    <div class="goals">
-      <div class="card-title small">Regimes found with <span id="goalFluid"></span></div>
-      <div id="goalList"></div>
     </div>
   </div>
 </aside>
@@ -88,16 +93,16 @@
     <button class="close" id="aboutClose" aria-label="Close">×</button>
     <h2 id="aboutTitle">Liquid rope coiling</h2>
     <p>Pour a thin stream of a very viscous liquid onto a plate and the end of the stream buckles and spins into a coil, like a rope being laid down. Raise the dispenser or change the flow and the coil changes its size, speed and even its shape. This sandbox models the four regimes described by Herczyński &amp; Lisicki (2025) and Ribe (2004).</p>
-    <h3>How to play</h3>
+    <h3>How to use it</h3>
     <ul>
-      <li>Pick a fluid (top right), then drag <b>height</b> and <b>flow rate</b> (right panel).</li>
+      <li>Pick a fluid (top right), then drag <b>height</b>, <b>flow rate</b> and <b>nozzle diameter</b> (right panel). A wider nozzle gives a slower exit speed, so a high flow can still coil gravitationally.</li>
       <li>The side view is in the middle; the box in the bottom left looks straight down. The red dot is where the stream is landing right now.</li>
-      <li>Try to find all four regimes for each fluid. In the inertio-gravitational band, watch for figure-8s and the coil jumping between a slow and a fast state.</li>
+      <li>In the inertio-gravitational band, watch for figure-8s and the coil jumping between a slow and a fast state.</li>
     </ul>
     <h3>Model</h3>
     <p><b>Falling thread.</b> Mass conservation, <i>Q = πr²U</i>, plus the 1-D momentum balance of a stretching viscous thread (Trouton viscosity 3ρν) with gravity and inertia:</p>
     <p class="eq">3ν U′/U = g ∫<sub>z</sub><sup>H</sup> dz′/U − (U<sub>1</sub> − U)</p>
-    <p>with <i>U(0) = Q/πr<sub>0</sub>²</i> at the 4 mm nozzle and zero tension where the thread meets the coil, never faster than free fall √(U<sub>0</sub>² + 2gz). Short threads keep r ≈ r<sub>0</sub>; long ones thin roughly as r ∝ (νQ/g)<sup>1/2</sup>/H, the paper's Eqs. 4–6. The rope radius where it lands is <i>a</i>, and its speed there is <i>U<sub>1</sub></i>.</p>
+    <p>with <i>U(0) = Q/πr<sub>0</sub>²</i> at the nozzle (exit radius r<sub>0</sub>, adjustable from 1 to 15 mm diameter) and zero tension where the thread meets the coil, never faster than free fall √(U<sub>0</sub>² + 2gz). Short threads keep r ≈ r<sub>0</sub>; long ones thin roughly as r ∝ (νQ/g)<sup>1/2</sup>/H, the paper's Eqs. 4–6. The rope radius where it lands is <i>a</i>, and its speed there is <i>U<sub>1</sub></i>.</p>
     <p><b>Coil.</b> The paper's scaling laws (Eqs. 1–3):</p>
     <p class="eq">R<sub>V</sub> ~ H,&nbsp;&nbsp; R<sub>G</sub> ~ (νQ/g)<sup>1/4</sup>,&nbsp;&nbsp; R<sub>I</sub> ~ (νa²/U<sub>1</sub>)<sup>1/3</sup> → ν(Q/g²H⁴)<sup>1/3</sup></p>
     <p class="eq">Ω = U<sub>1</sub>/R &nbsp;⇒&nbsp; Ω<sub>V</sub> ~ U<sub>0</sub>/H,&nbsp; Ω<sub>G</sub> ~ (gQ³/νa⁸)<sup>1/4</sup>,&nbsp; Ω<sub>I</sub> ~ (H¹⁰g⁵/Q)<sup>1/3</sup>/ν²</p>

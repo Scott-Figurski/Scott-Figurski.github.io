@@ -57,11 +57,12 @@
   // as in the paper's 1 < H(g/ν²)^{1/3} < 2); coiling onset when H > 2·(2a) (shorter threads just pile up).
   var C = { V: 0.2, G: 0.55, I: 0.6, igLow: 0.8, igHigh: 1.8, onset: 2.0 };
 
-  function effViscosity(f, Q) {
+  function effViscosity(f, Q, r0) {
+    r0 = r0 || NOZZLE_R;
     if (!f.shearThinning) return f.mu;
     var st = f.shearThinning;
-    var U0 = Q / (Math.PI * NOZZLE_R * NOZZLE_R);
-    var gd = U0 / NOZZLE_R;
+    var U0 = Q / (Math.PI * r0 * r0);
+    var gd = U0 / r0;
     return Math.max(st.muMin, f.mu / Math.pow(1 + gd / st.gammaC, 1 - st.n));
   }
 
@@ -77,9 +78,10 @@
    * the thread below it minus the momentum flux gained below it (zero tension at the coil):
    *     3ν U'/U = g ∫_z^H dz'/U(z') − (U(H) − U(z))
    * Fixed-point iteration in ln U with damping; capped by free fall. Robust and monotone. */
-  function threadProfile(Q, nu, H, N) {
+  function threadProfile(Q, nu, H, N, r0) {
+    r0 = r0 || NOZZLE_R;
     N = N || 200;
-    var U0 = Q / (Math.PI * NOZZLE_R * NOZZLE_R);
+    var U0 = Q / (Math.PI * r0 * r0);
     var dz = H / N, i, it;
     var U = new Array(N + 1), L = new Array(N + 1), Lnew = new Array(N + 1);
     for (i = 0; i <= N; i++) { U[i] = Math.sqrt(U0 * U0 + 2 * g * i * dz); L[i] = Math.log(U[i]); }
@@ -117,11 +119,13 @@
    * Regime selection: the extra force (gravity or inertia) that first becomes comparable to the
    * viscous bending force caps the coil size, so R = min(R_V, R_G, R_I). Where R_G and R_I are
    * comparable the solution is multivalued: inertio-gravitational regime. */
-  function compute(fluidKey, H, Q) {
+  /* r0 = nozzle (exit) radius, adjustable; default 2 mm (4 mm diameter). */
+  function compute(fluidKey, H, Q, r0) {
+    r0 = r0 || NOZZLE_R;
     var f = FLUIDS[fluidKey];
-    var mu = effViscosity(f, Q);
+    var mu = effViscosity(f, Q, r0);
     var nu = mu / f.rho;
-    var tp = threadProfile(Q, nu, H);
+    var tp = threadProfile(Q, nu, H, 0, r0);
     var U1 = tp.U1;
     var a = Math.sqrt(Q / (Math.PI * U1));     // rope radius where it reaches the coil
     var RV = C.V * H;
@@ -143,7 +147,7 @@
     R = clampR(R);
     var res = {
       fluid: f, fluidKey: fluidKey, H: H, Q: Q, mu: mu, nu: nu, U0: tp.U0, U1: U1, prof: tp.prof,
-      a: a, r0: NOZZLE_R, R: R, Omega: U1 / R, regime: regime, Hs: Hs, Qs: Qs, Os: (U1 / R) * Tg,
+      a: a, r0: r0, R: R, Omega: U1 / R, regime: regime, Hs: Hs, Qs: Qs, Os: (U1 / R) * Tg,
       Lg: Lg, Tg: Tg, ratio: ratio,
       RV: RV, RG: clampR(RG), RI: clampR(RI),
       OmegaG: U1 / clampR(RG), OmegaI: U1 / clampR(RI)
@@ -154,16 +158,51 @@
   }
 
   // Regime as a function of H for the regime bar (log-spaced heights).
-  function regimeMap(fluidKey, Q, Hmin, Hmax, n) {
+  function regimeAt(fluidKey, Q, H, r0) { return compute(fluidKey, H, Q, r0).regime; }
+
+  // Regime as a function of H for the regime bar (log-spaced heights).
+  function regimeMap(fluidKey, Q, Hmin, Hmax, n, r0) {
     var out = [];
     for (var i = 0; i < n; i++) {
       var H = Hmin * Math.pow(Hmax / Hmin, i / (n - 1));
-      out.push({ H: H, regime: compute(fluidKey, H, Q).regime });
+      out.push({ H: H, regime: regimeAt(fluidKey, Q, H, r0) });
     }
     return out;
   }
 
-  var api = { FLUIDS: FLUIDS, NOZZLE_R: NOZZLE_R, C: C, g: g, compute: compute, regimeMap: regimeMap,
+  /* Contiguous regime bands along the log-height axis between Hmin and Hmax.
+   * Sampled, then each boundary is refined by bisection in ln H.
+   * Returns [{regime, Hs, He, f0, f1}] with f = fraction along the log axis (0..1). */
+  function regimeBands(fluidKey, Q, Hmin, Hmax, r0, n) {
+    n = n || 80;
+    var lt = Math.log(Hmax / Hmin);
+    function H_at(f) { return Hmin * Math.exp(lt * f); }
+    var fs = [], rs = [];
+    for (var i = 0; i <= n; i++) { fs.push(i / n); rs.push(regimeAt(fluidKey, Q, H_at(i / n), r0)); }
+    var bounds = [0];
+    for (i = 1; i <= n; i++) {
+      if (rs[i] !== rs[i - 1]) {
+        var lo = fs[i - 1], hi = fs[i], rl = rs[i - 1];
+        for (var k = 0; k < 22; k++) { var mid = 0.5 * (lo + hi); if (regimeAt(fluidKey, Q, H_at(mid), r0) === rl) lo = mid; else hi = mid; }
+        bounds.push(0.5 * (lo + hi));
+      }
+    }
+    bounds.push(1);
+    var bands = [];
+    for (i = 1; i < bounds.length; i++) {
+      var fmid = 0.5 * (bounds[i - 1] + bounds[i]);
+      bands.push({ regime: regimeAt(fluidKey, Q, H_at(fmid), r0), f0: bounds[i - 1], f1: bounds[i], Hs: H_at(bounds[i - 1]), He: H_at(bounds[i]) });
+    }
+    // merge accidental neighbours with the same regime
+    var out = [];
+    bands.forEach(function (b) {
+      var last = out[out.length - 1];
+      if (last && last.regime === b.regime) { last.f1 = b.f1; last.He = b.He; } else out.push(b);
+    });
+    return out;
+  }
+
+  var api = { FLUIDS: FLUIDS, NOZZLE_R: NOZZLE_R, C: C, g: g, compute: compute, regimeMap: regimeMap, regimeBands: regimeBands,
     threadProfile: threadProfile, effViscosity: effViscosity };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RopePhysics = api;
 })(this);
