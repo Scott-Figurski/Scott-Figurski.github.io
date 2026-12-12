@@ -87,6 +87,11 @@ h2 {
   margin: 0;
 }
 
+/* Anchor the crop to the top so Scott stays fully visible */
+.project-images img.crop-top {
+  object-position: center top;
+}
+
 .project-images figcaption {
   font-size: 0.85rem;
   color: #555;
